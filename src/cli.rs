@@ -18,7 +18,7 @@ use std::sync::Arc;
     name = "ssha",
     version,
     about = "100% CLI SSH & SFTP connection manager with an encrypted vault (Windows, Linux, macOS)",
-    long_about = "Run `ssha` without arguments to open the interactive interface (with /new, /files, /export, /import, /import-ssh),\nor pass a machine name directly (`ssha my-pc`) to connect to it instantly."
+    long_about = "Run `ssha` without arguments to open the interactive interface (with /new, /files, /key, /export, /import, /import-ssh),\nor pass a machine name directly (`ssha my-pc`) to connect to it instantly."
 )]
 pub struct Cli {
     /// Name of a saved connection to connect to directly
@@ -106,6 +106,18 @@ pub enum Commands {
         action: SecurityAction,
     },
 
+    /// Switch a machine from password login to an SSH key (ed25519 kept in the vault)
+    Key {
+        /// Connection name / alias
+        name: String,
+        /// Then disable password login in sshd (only after the key login works)
+        #[arg(long)]
+        lock: bool,
+        /// Do not ask for confirmation
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+
     /// Delete a saved connection
     #[command(visible_aliases = ["delete", "del"])]
     Rm {
@@ -157,6 +169,8 @@ pub enum SecurityAction {
     EnableMasterPassword,
     /// Go back to the automatic key mode without a master password
     DisableMasterPassword,
+    /// Protect every saved connection with a PIN code (digits only), or change it
+    SetPin,
 }
 
 #[derive(Args, Debug)]
@@ -322,6 +336,7 @@ pub fn cmd_new(storage: &Storage, args: NewArgs) -> Result<()> {
             } else {
                 Some(passphrase)
             },
+            private_key: None,
         }
     } else {
         let mode = prompt_optional(&t!("cli.new.prompt_auth_kind"))?;
@@ -343,6 +358,7 @@ pub fn cmd_new(storage: &Storage, args: NewArgs) -> Result<()> {
                 } else {
                     Some(passphrase)
                 },
+                private_key: None,
             }
         } else {
             let password =
@@ -904,7 +920,11 @@ pub fn cmd_security(storage: &Storage, action: SecurityAction) -> Result<()> {
                     "\x1b[1;32m●\x1b[0m {}",
                     t!(
                         "cli.security.mode",
-                        mode = bold(t!("cli.security.mode_master"))
+                        mode = bold(if storage.load_settings().pin_lock {
+                            t!("cli.security.mode_pin")
+                        } else {
+                            t!("cli.security.mode_master")
+                        })
                     )
                 );
                 println!("  {}", t!("cli.security.portable"));
@@ -917,7 +937,7 @@ pub fn cmd_security(storage: &Storage, action: SecurityAction) -> Result<()> {
                     "  {}",
                     t!(
                         "cli.security.no_master",
-                        cmd = "`ssha security enable-master-password`"
+                        cmd = "`ssha security set-pin` / `ssha security enable-master-password`"
                     )
                 );
             }
@@ -933,9 +953,11 @@ pub fn cmd_security(storage: &Storage, action: SecurityAction) -> Result<()> {
                 bail!(t!("cli.security.mismatch").into_owned());
             }
             storage.enable_master_password(&pw1)?;
+            storage.set_pin_lock(false)?;
             println!("\x1b[1;32m✓\x1b[0m {}", t!("cli.security.enabled"));
             println!("  {}", t!("cli.security.enabled_detail"));
         }
+        SecurityAction::SetPin => crate::pin::cmd_set_pin(storage)?,
         SecurityAction::DisableMasterPassword => {
             if !storage.is_master_password_enabled() {
                 println!("{}", t!("cli.security.already_auto"));
@@ -943,6 +965,7 @@ pub fn cmd_security(storage: &Storage, action: SecurityAction) -> Result<()> {
             }
             storage.ensure_unlocked()?;
             storage.disable_master_password()?;
+            storage.set_pin_lock(false)?;
             println!(
                 "\x1b[1;32m✓\x1b[0m {}",
                 t!("cli.security.disabled", mode = protection_summary())

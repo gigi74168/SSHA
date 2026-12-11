@@ -32,6 +32,11 @@ pub enum TuiAction {
     Connect(SshHost),
     BrowseFiles(SshHost),
     TestHost(SshHost),
+    /// `/key [name] [--lock]`: switch the machine to an SSH key (runs in the terminal).
+    SetupKey {
+        host: SshHost,
+        lock: bool,
+    },
     Quit,
 }
 
@@ -83,6 +88,11 @@ const SLASH_COMMANDS: &[SlashCommandDef] = &[
         cmd: "/test",
         arg_key: Some("tui.arg.name"),
         desc_key: "tui.slash.test",
+    },
+    SlashCommandDef {
+        cmd: "/key",
+        arg_key: Some("tui.arg.key"),
+        desc_key: "tui.slash.key",
     },
     SlashCommandDef {
         cmd: "/monitor",
@@ -139,7 +149,7 @@ const SLASH_COMMANDS: &[SlashCommandDef] = &[
 /// Slash commands whose argument is a machine name (autocompletion of names).
 const HOST_ARG_COMMANDS: &[&str] = &[
     "/connect", "/c", "/open", "/files", "/sftp", "/f", "/edit", "/e", "/del", "/delete", "/rm",
-    "/remove", "/test", "/ping", "/monitor", "/mon", "/m",
+    "/remove", "/test", "/ping", "/monitor", "/mon", "/m", "/key",
 ];
 
 #[derive(Clone)]
@@ -242,7 +252,9 @@ impl HostForm {
                 "~/.ssh/id_ed25519".to_string(),
                 String::new(),
             ),
-            AuthMethod::Key { path, passphrase } => (
+            AuthMethod::Key {
+                path, passphrase, ..
+            } => (
                 FormAuthKind::Key,
                 String::new(),
                 path.clone(),
@@ -380,6 +392,11 @@ impl HostForm {
             return Err(t!("tui.form.err.user_required").into_owned());
         }
 
+        let existing_meta = self
+            .editing_original_name
+            .as_deref()
+            .and_then(|orig| vault.find_by_name(orig));
+
         let auth = match self.auth_kind {
             FormAuthKind::Password => {
                 if self.password.is_empty() {
@@ -399,17 +416,25 @@ impl HostForm {
                 } else {
                     Some(self.key_passphrase.clone())
                 };
-                AuthMethod::Key { path, passphrase }
+                // Keep the key stored in the vault (`ssha key`) while its label is unchanged.
+                let private_key = match existing_meta.map(|e| &e.auth) {
+                    Some(AuthMethod::Key {
+                        path: old_path,
+                        private_key: Some(pk),
+                        ..
+                    }) if *old_path == path => Some(pk.clone()),
+                    _ => None,
+                };
+                AuthMethod::Key {
+                    path,
+                    passphrase,
+                    private_key,
+                }
             }
         };
 
         let group = non_empty_trimmed(&self.group);
         let note = non_empty_trimmed(&self.note);
-
-        let existing_meta = self
-            .editing_original_name
-            .as_deref()
-            .and_then(|orig| vault.find_by_name(orig));
 
         Ok(SshHost {
             name,
@@ -1101,6 +1126,7 @@ fn execute_slash_command(app: &mut AppState, storage: &Storage) -> Result<Option
         "/del" | "/delete" | "/rm" | "/remove" => "/del",
         "/connect" | "/c" | "/open" => "/connect",
         "/test" | "/ping" => "/test",
+        "/key" | "/keys" => "/key",
         "/monitor" | "/mon" | "/m" => "/monitor",
         "/refresh" | "/r" => "/refresh",
         "/export" | "/backup" => "/export",
@@ -1195,6 +1221,29 @@ fn execute_slash_command(app: &mut AppState, storage: &Storage) -> Result<Option
             };
             if let Some(host) = target {
                 return Ok(Some(TuiAction::TestHost(host)));
+            } else {
+                app.set_status(StatusLevel::Error, t!("tui.status.not_found"));
+            }
+        }
+        "/key" => {
+            // `/key`, `/key my-pc`, `/key --lock`, `/key my-pc --lock`
+            let mut lock = false;
+            let mut name_parts = Vec::new();
+            for word in arg.unwrap_or("").split_whitespace() {
+                if word.eq_ignore_ascii_case("--lock") {
+                    lock = true;
+                } else {
+                    name_parts.push(word);
+                }
+            }
+            let name = name_parts.join(" ");
+            let target = if name.is_empty() {
+                app.selected_host()
+            } else {
+                app.vault.find_by_name(&name).cloned()
+            };
+            if let Some(host) = target {
+                return Ok(Some(TuiAction::SetupKey { host, lock }));
             } else {
                 app.set_status(StatusLevel::Error, t!("tui.status.not_found"));
             }
@@ -1661,12 +1710,12 @@ fn draw_host_table(frame: &mut Frame, area: Rect, app: &AppState) {
         Line::from(t!("cli.list.col_state")).alignment(Alignment::Right),
     ));
     let header = Row::new(header_cells)
-    .style(
-        Style::default()
-            .fg(Color::DarkGray)
-            .add_modifier(Modifier::BOLD),
-    )
-    .bottom_margin(1);
+        .style(
+            Style::default()
+                .fg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD),
+        )
+        .bottom_margin(1);
 
     let rows: Vec<Row> = hosts
         .iter()

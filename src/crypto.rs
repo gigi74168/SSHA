@@ -162,6 +162,14 @@ pub fn decrypt_vault(data: &[u8], key: &[u8; KEY_LEN]) -> Result<Zeroizing<Vec<u
     Ok(Zeroizing::new(plaintext))
 }
 
+/// 32 random bytes from the operating system's secure generator (used to seed new SSH keys).
+pub fn random_seed_32() -> Zeroizing<[u8; KEY_LEN]> {
+    let generated = Key::<Aes256Gcm>::generate();
+    let mut seed = Zeroizing::new([0u8; KEY_LEN]);
+    seed.copy_from_slice(generated.as_slice());
+    seed
+}
+
 /// Loads the automatic encryption key from disk, or generates and persists a new one if absent.
 ///
 /// - On Windows: protected transparently with DPAPI (`CryptProtectData`), bound to the current user.

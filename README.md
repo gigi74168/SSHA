@@ -35,7 +35,7 @@ Save your machines once (e.g. `192.168.1.192` + password or SSH key) or import y
   - Live **`UP` / `DOWN`** status next to each IP + green / red **`●`** indicator on the far right (non-blocking parallel check, refreshed every 15 s or with `Ctrl+R` / `F5` / `/refresh`)
   - **Live CPU / RAM monitoring** next to each machine: `CPU 34% · RAM 71% (2.8/4 GB)`, refreshed every 2 s, green / yellow / red depending on load — see [Live CPU / RAM monitoring](#live-cpu--ram-monitoring)
   - **Machine name autocompletion** above the input bar with **`Tab`** completion and greyed inline preview
-  - Built-in slash commands with autocompletion (`Tab`): `/new`, `/files`, `/edit`, `/del`, `/connect`, `/test`, `/monitor`, `/refresh`, `/export`, `/import`, `/import-ssh`, `/lang`, `/changelog`, `/help`, `/quit`
+  - Built-in slash commands with autocompletion (`Tab`): `/new`, `/files`, `/edit`, `/del`, `/connect`, `/test`, `/key`, `/monitor`, `/refresh`, `/export`, `/import`, `/import-ssh`, `/lang`, `/changelog`, `/help`, `/quit`
   - Keyboard shortcuts (`↑`/`↓`, `Enter`, `Tab`, `Ctrl+F`, `Ctrl+N`, `Ctrl+E`, `Ctrl+D`, `Ctrl+T`, `Ctrl+P`, `Ctrl+R`, `Esc`)
 - **6 interface languages**: English, Français, Русский, Українська, Español, Italiano — chosen on first start (pre-selected on your system language) — see [Languages](#languages)
 - **Remote file manager (built-in SFTP)**:
@@ -45,11 +45,15 @@ Save your machines once (e.g. `192.168.1.192` + password or SSH key) or import y
 - **OpenSSH import (`~/.ssh/config`) & advanced SSH options**:
   - One-command import of all your existing machines (`ssha import-ssh` or `/import-ssh`)
   - Native support for **ProxyJump / Bastion** (`-J`), **local port forwarding** (`-L local_port:remote_host:remote_port`) and **multiple `IdentityFile`**
+- **Password → SSH key in one command (`ssha key` / `/key`)**:
+  - Generates an **ed25519** key, installs it in `~/.ssh/authorized_keys`, tests a real login and keeps the private key **inside the encrypted vault** (it moves with `/export`)
+  - `--lock` then turns off password login in `sshd` (checked with `sshd -t`, rolled back automatically if the key stops working) — see [Switching a machine to an SSH key](#switching-a-machine-to-an-ssh-key)
 - **Full configuration import / export**:
   - Move all your connections (IPs, ports, users, passwords, keys, groups, notes) to another PC with `ssha export` / `ssha import` (or `/export` / `/import`)
 - **AES-256-GCM encryption (automatic or optional master password)**:
   - **Automatic mode by default** (no master password to remember): key protected by **Windows DPAPI** on Windows 10/11 and strict `0600` permissions on Linux/macOS
   - **Optional master password mode** (`ssha security enable-master-password`): **Argon2id + AES-256-GCM** derivation for a 100% portable `vault.enc`
+  - **Optional PIN code** (`ssha security set-pin`): 6 to 12 digits that lock **all** your saved connections, offered once after updating to 0.11.0
 - **Built-in automatic updates with release notes**:
   - Detects new GitHub releases at startup and offers to update right in the terminal (`[Y/n]`), or on demand with `ssha update` (`SSHA_NO_UPDATE_CHECK=1` to disable)
   - The update prompt lists the **new features ✨ and fixes 🐛** of every version you are about to get, **in your language**
@@ -103,6 +107,9 @@ ssha export                                    # Export all connections (IPs, us
 ssha import                                    # Import a configuration exported by another ssha
 ssha security status                           # Show the encryption mode (automatic or master password)
 ssha security enable-master-password           # Enable the master password mode (Argon2id)
+ssha security set-pin                          # Protect all connections with a PIN code
+ssha key my-pc                                 # Switch "my-pc" from its password to an SSH key
+ssha key my-pc --lock                          # Same, then turn off password login on the server
 ssha list                                      # List connections with live UP/DOWN status
 ssha test my-pc                                # Test TCP reachability + latency
 ssha rm my-pc                                  # Delete a connection
@@ -111,6 +118,30 @@ ssha changelog                                 # Show the new features and fixes
 ssha lang fr                                   # Change the interface language
 ssha info                                      # Show where the encrypted vault is stored
 ```
+
+---
+
+## Switching a machine to an SSH key
+
+```
+$ ssha key vps --lock
+[ssha] Switch vps (alex@203.0.113.10:22) to an SSH key
+Disable password login on vps? Only the key will be accepted. [y/N] y
+  ✓ Logged in with the current method
+  ✓ New ed25519 key generated (SHA256:m7iKKiWX9ywye6txc9sbratd8EZIXy/Lu+v9t/EQ+R0)
+  ✓ Public key added to ~/.ssh/authorized_keys
+  ✓ Login with the key works
+  ✓ Private key saved in the encrypted vault (included in /export)
+  ✓ Password login disabled in sshd (configuration checked with sshd -t)
+  ✓ Login with the key works
+  ✓ The old password is now refused
+✓ vps now logs in with its SSH key.
+```
+
+- Nothing changes on your side: `ssha vps` connects exactly as before, with the key.
+- If the key test fails, the key is removed from the server and the password stays.
+- `--lock` needs root or `sudo` on the server (ssha asks for the `sudo` password if needed) and works on Linux servers running OpenSSH. If the key stops working after the change, ssha puts password login back.
+- In the interface: `/key vps` or `/key vps --lock` (or select the machine and type `/key`).
 
 ---
 

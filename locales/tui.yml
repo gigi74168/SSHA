@@ -807,3 +807,17 @@ tui.help.close:
   uk: "Натисніть Esc або Enter, щоб закрити."
   es: "Pulsa Esc o Intro para cerrar."
   it: "Premi Esc o Invio per chiudere."
+tui.slash.key:
+  en: "Switch to an SSH key (add --lock to disable the password)"
+  fr: "Passer à une clé SSH (ajoute --lock pour couper le mot de passe)"
+  ru: "Перейти на SSH-ключ (--lock отключит пароль)"
+  uk: "Перейти на SSH-ключ (--lock вимкне пароль)"
+  es: "Pasar a clave SSH (añade --lock para quitar la contraseña)"
+  it: "Passare a una chiave SSH (aggiungi --lock per togliere la password)"
+tui.arg.key:
+  en: "name] [--lock"
+  fr: "nom] [--lock"
+  ru: "имя] [--lock"
+  uk: "назва] [--lock"
+  es: "nombre] [--lock"
+  it: "nome] [--lock"

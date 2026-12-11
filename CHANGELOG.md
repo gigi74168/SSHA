@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Translations: [Français](CHANGELOG.fr.md) · [Русский](CHANGELOG.ru.md) · [Українська](CHANGELOG.uk.md) · [Español](CHANGELOG.es.md) · [Italiano](CHANGELOG.it.md)
 
+## [0.11.0] — 2026-12-11
+### Added
+- **`ssha key <name>` and `/key`: switch a machine from password login to an SSH key in one command.**
+  - Generates an **ed25519** key, adds it to `~/.ssh/authorized_keys` on the server and tests a real login with it (nothing is saved if the test fails).
+  - The private key is kept **inside the encrypted vault**: no file to manage, and it moves with `ssha export` / `/export`.
+  - `--lock` then turns off password login in `sshd` (checked with `sshd -t`), tests the key again and **rolls back automatically** if it no longer works.
+  - Example: `ssha key vps --lock`, or `/key vps --lock` in the interface.
+- **PIN code for the whole vault**: on the first launch after this update, `ssha` offers once (you can say no) to protect all your saved connections with a PIN code. Set or change it any time with `ssha security set-pin`.
+### Fixed
+- Remote commands now report their real exit code (it was always `0`), so a failed `sudo` or install step is no longer taken for a success.
+
 ## [0.10.0] — 2026-11-24
 ### Added
 - **Live CPU/RAM monitoring** next to each machine in the list (`CPU 34% · RAM 71% (2.8/4 GB)`, refreshed every 2 s, green / yellow / red depending on load).

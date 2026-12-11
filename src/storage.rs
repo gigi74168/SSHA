@@ -89,18 +89,21 @@ impl Storage {
             return Ok(());
         }
         let encrypted = fs::read(self.vault_path())?;
+        let pin = self.load_settings().pin_lock;
+        let (prompt_key, wrong_key) = if pin {
+            ("storage.pin_prompt", "storage.pin_wrong")
+        } else {
+            ("storage.master_prompt", "storage.master_wrong")
+        };
         for attempt in 1..=3 {
-            let pw = rpassword::prompt_password(format!("{} : ", t!("storage.master_prompt")))?;
+            let pw = rpassword::prompt_password(format!("{} : ", t!(prompt_key)))?;
             match decrypt_vault_with_password(&encrypted, &pw) {
                 Ok(_) => {
                     self.set_cached_master_password(Some(pw));
                     return Ok(());
                 }
                 Err(_) if attempt < 3 => {
-                    eprintln!(
-                        "\x1b[1;31m✗\x1b[0m {}",
-                        t!("storage.master_wrong", attempt = attempt)
-                    );
+                    eprintln!("\x1b[1;31m✗\x1b[0m {}", t!(wrong_key, attempt = attempt));
                 }
                 Err(e) => return Err(e),
             }
@@ -117,6 +120,16 @@ impl Storage {
         self.set_cached_master_password(Some(new_password.to_string()));
         self.save_vault(&vault)?;
         let _ = fs::remove_file(self.key_path());
+        Ok(())
+    }
+
+    /// Records whether the master password is a numeric PIN code (changes the unlock prompt).
+    pub fn set_pin_lock(&self, pin: bool) -> Result<()> {
+        let mut settings = self.load_settings();
+        if settings.pin_lock != pin {
+            settings.pin_lock = pin;
+            self.save_settings(&settings)?;
+        }
         Ok(())
     }
 
@@ -232,6 +245,12 @@ pub struct Settings {
     /// Last `ssha` version launched, used to show the "What's new" screen once after an update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_version: Option<String>,
+    /// The "protect ssha with a PIN code" offer was already shown once after an update.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pin_offered: bool,
+    /// The vault is locked with a numeric PIN code (master password mode), not a word password.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pin_lock: bool,
 }
 
 fn ensure_private_dir(path: &Path) -> Result<()> {
