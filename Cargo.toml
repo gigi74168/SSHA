@@ -1,6 +1,6 @@
 [package]
 name = "ssha"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "100% CLI SSH & SFTP connection manager with an encrypted vault and live CPU/RAM monitoring (Windows, Linux, macOS)"
 license = "MIT"

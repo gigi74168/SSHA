@@ -4,7 +4,9 @@ use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
 use crossterm::terminal;
 use russh::client::{self, KeyboardInteractiveAuthResponse};
-use russh::keys::{load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::keys::{
+    decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+};
 use russh::{ChannelMsg, Disconnect};
 use std::env;
 use std::io::{self, Write};
@@ -348,6 +350,7 @@ fn resolve_jump_host(spec: &str, storage: &Storage, default_user: &str) -> Resul
         auth: AuthMethod::Key {
             path: "~/.ssh/id_ed25519".to_string(),
             passphrase: None,
+            private_key: None,
         },
         group: None,
         note: None,
@@ -393,7 +396,9 @@ pub(crate) async fn exec_remote_command(
             ChannelMsg::Data { ref data } => output.extend_from_slice(data),
             ChannelMsg::ExtendedData { ref data, .. } => output.extend_from_slice(data),
             ChannelMsg::ExitStatus { exit_status } => exit_code = exit_status,
-            ChannelMsg::Eof | ChannelMsg::Close => break,
+            // OpenSSH sends `exit-status` *after* EOF: only stop on Close, otherwise the
+            // exit code is lost and every command looks successful.
+            ChannelMsg::Close => break,
             _ => {}
         }
     }
@@ -554,7 +559,11 @@ async fn authenticate(
                 }
             }
         }
-        AuthMethod::Key { path, passphrase } => {
+        AuthMethod::Key {
+            path,
+            passphrase,
+            private_key,
+        } => {
             let best_rsa_hash = session
                 .best_supported_rsa_hash()
                 .await
@@ -562,24 +571,29 @@ async fn authenticate(
                 .flatten()
                 .flatten();
 
-            let mut candidate_keys: Vec<(&str, Option<&str>)> =
-                vec![(path.as_str(), passphrase.as_deref())];
+            // The key stored in the vault (`ssha key`) comes first, then key files on disk.
+            let mut candidate_keys: Vec<(KeySource<'_>, Option<&str>)> = Vec::new();
+            match private_key {
+                Some(pem) => candidate_keys.push((KeySource::Vault(pem), passphrase.as_deref())),
+                None => candidate_keys.push((KeySource::File(path), passphrase.as_deref())),
+            }
             for extra in &host.extra_keys {
-                candidate_keys.push((extra.as_str(), None));
+                candidate_keys.push((KeySource::File(extra), None));
             }
 
             let mut last_err: Option<anyhow::Error> = None;
-            for (key_path, key_pass) in candidate_keys {
-                let expanded = expand_tilde(key_path);
-                let key_pair = match load_secret_key(&expanded, key_pass) {
+            for (source, key_pass) in candidate_keys {
+                let label = source.label();
+                let loaded = match source {
+                    KeySource::Vault(pem) => decode_secret_key(pem, key_pass),
+                    KeySource::File(p) => load_secret_key(expand_tilde(p), key_pass),
+                };
+                let key_pair = match loaded {
                     Ok(k) => k,
                     Err(e) => {
-                        last_err = Some(anyhow!(t!(
-                            "ssh.err.key_load",
-                            path = expanded.display(),
-                            error = e
-                        )
-                        .into_owned()));
+                        last_err = Some(anyhow!(
+                            t!("ssh.err.key_load", path = label, error = e).into_owned()
+                        ));
                         continue;
                     }
                 };
@@ -595,7 +609,7 @@ async fn authenticate(
                     Ok(_) => {
                         last_err = Some(anyhow!(t!(
                             "ssh.err.key_refused",
-                            path = expanded.display(),
+                            path = label,
                             target = format!("{}@{}", host.username, host.host)
                         )
                         .into_owned()));
@@ -613,6 +627,21 @@ async fn authenticate(
                 )
                 .into_owned())
             }))
+        }
+    }
+}
+
+/// Where a private key comes from: inside the encrypted vault or a file on disk.
+enum KeySource<'a> {
+    Vault(&'a str),
+    File(&'a str),
+}
+
+impl KeySource<'_> {
+    fn label(&self) -> String {
+        match self {
+            KeySource::Vault(_) => t!("ssh.vault_key_label").into_owned(),
+            KeySource::File(p) => expand_tilde(p).display().to_string(),
         }
     }
 }

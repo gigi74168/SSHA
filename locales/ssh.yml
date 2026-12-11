@@ -255,3 +255,10 @@ ssh.err.key_auth_refused:
   uk: "В автентифікації за SSH-ключем відмовлено для %{target}."
   es: "Autenticación con clave SSH rechazada para %{target}."
   it: "Autenticazione con chiave SSH rifiutata per %{target}."
+ssh.vault_key_label:
+  en: "key stored in the vault"
+  fr: "clé rangée dans le coffre"
+  ru: "ключ из хранилища"
+  uk: "ключ зі сховища"
+  es: "clave guardada en el almacén"
+  it: "chiave salvata nel vault"

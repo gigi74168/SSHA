@@ -13,8 +13,15 @@ pub enum AuthMethod {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         passphrase: Option<String>,
+        /// Private key (OpenSSH format) stored inside the encrypted vault, created by `ssha key`.
+        /// When set, `path` is only a label ([`VAULT_KEY_LABEL`]) and no key file is needed on disk.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        private_key: Option<String>,
     },
 }
+
+/// `path` label of a key that lives inside the encrypted vault (see `ssha key`).
+pub const VAULT_KEY_LABEL: &str = "vault";
 
 impl AuthMethod {
     pub fn label(&self) -> String {
@@ -33,9 +40,16 @@ impl Drop for AuthMethod {
     fn drop(&mut self) {
         match self {
             AuthMethod::Password { password } => password.zeroize(),
-            AuthMethod::Key { passphrase, .. } => {
+            AuthMethod::Key {
+                passphrase,
+                private_key,
+                ..
+            } => {
                 if let Some(p) = passphrase {
                     p.zeroize();
+                }
+                if let Some(k) = private_key {
+                    k.zeroize();
                 }
             }
         }
@@ -49,10 +63,15 @@ impl fmt::Debug for AuthMethod {
                 .debug_struct("Password")
                 .field("password", &"[REDACTED]")
                 .finish(),
-            AuthMethod::Key { path, passphrase } => f
+            AuthMethod::Key {
+                path,
+                passphrase,
+                private_key,
+            } => f
                 .debug_struct("Key")
                 .field("path", path)
                 .field("passphrase", &passphrase.as_ref().map(|_| "[REDACTED]"))
+                .field("private_key", &private_key.as_ref().map(|_| "[REDACTED]"))
                 .finish(),
         }
     }

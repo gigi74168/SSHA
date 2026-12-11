@@ -8,9 +8,11 @@ mod cli;
 mod crypto;
 mod files_tui;
 mod i18n;
+mod keysetup;
 mod models;
 mod monitor;
 mod picker;
+mod pin;
 mod sftp;
 mod ssh;
 mod ssh_config;
@@ -100,6 +102,9 @@ async fn run() -> Result<i32> {
                 cli::cmd_import_ssh(&storage, path.as_deref(), overwrite)?
             }
             Commands::Security { action } => cli::cmd_security(&storage, action)?,
+            Commands::Key { name, lock, yes } => {
+                keysetup::cmd_key(Arc::clone(&storage), &name, lock, yes).await?
+            }
             Commands::Rm { name, yes } => cli::cmd_rm(&storage, &name, yes)?,
             Commands::Test { name } => cli::cmd_test(&storage, &name).await?,
             Commands::Changelog { count } => updater::cmd_changelog(count),
@@ -118,7 +123,11 @@ async fn run() -> Result<i32> {
     }
 
     // "What's new" screen, shown once after ssha has been updated.
+    let previous_version = storage.load_settings().last_version;
     let whats_new = updater::whats_new_since_last_run(&storage);
+
+    // First launch after an update: offer once to protect every saved connection with a PIN.
+    pin::offer_after_update(&storage, previous_version.as_deref());
 
     // Unlock vault once before entering TUI if optional Master Password mode is enabled
     storage.ensure_unlocked()?;
@@ -154,6 +163,24 @@ async fn run() -> Result<i32> {
                             t!("main.sftp_failed", name = host.name, error = err).into_owned(),
                         ));
                     }
+                }
+            }
+            TuiAction::SetupKey { host, lock } => {
+                match keysetup::cmd_key(Arc::clone(&storage), &host.name, lock, false).await {
+                    Ok(()) => {
+                        next_status =
+                            Some((true, t!("key.status_done", name = host.name).into_owned()));
+                    }
+                    Err(err) => {
+                        eprintln!("\n\x1b[1;31m[ssha] {} :\x1b[0m {err:#}", t!("main.error"));
+                        next_status = Some((
+                            false,
+                            t!("key.status_failed", name = host.name, error = err).into_owned(),
+                        ));
+                    }
+                }
+                if !wait_return_to_menu()? {
+                    return Ok(0);
                 }
             }
             TuiAction::TestHost(host) => {

@@ -138,6 +138,7 @@ pub fn parse_ssh_config_str(content: &str) -> Vec<SshHost> {
                 auth: AuthMethod::Key {
                     path: primary_key,
                     passphrase: None,
+                    private_key: None,
                 },
                 group: Some("ssh-config".to_string()),
                 note: Some(t!("ssh_config.imported_note").into_owned()),

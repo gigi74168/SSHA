@@ -4,6 +4,17 @@ Tutte le modifiche rilevanti di **`ssha`** sono documentate in questo file.
 
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il [Versionamento Semantico](https://semver.org/lang/it/). I titoli delle sezioni restano in inglese (`Added`, `Fixed`, `Changed`) perché `ssha` li legge per mostrare le novità ✨ e le correzioni 🐛.
 
+## [0.11.0] — 2026-12-11
+### Added
+- **`ssha key <nome>` e `/key`: passa una macchina dalla password a una chiave SSH con un solo comando.**
+  - Genera una chiave **ed25519**, la aggiunge a `~/.ssh/authorized_keys` sul server e prova un accesso reale con essa (se il test fallisce non viene salvato nulla).
+  - La chiave privata è conservata **nel vault cifrato**: nessun file da gestire, e si sposta con `ssha export` / `/export`.
+  - `--lock` disattiva poi l'accesso con password in `sshd` (verificato con `sshd -t`), riprova la chiave e **annulla automaticamente la modifica** se non funziona più.
+  - Esempio: `ssha key vps --lock`, oppure `/key vps --lock` nell'interfaccia.
+- **Codice PIN per tutto il vault**: al primo avvio dopo questo aggiornamento, `ssha` propone una sola volta (puoi rifiutare) di proteggere tutte le connessioni salvate con un codice PIN. Impostalo o cambialo quando vuoi con `ssha security set-pin`.
+### Fixed
+- I comandi remoti ora restituiscono il loro vero codice di uscita (prima era sempre `0`), quindi un `sudo` o un'installazione non riusciti non vengono più presi per un successo.
+
 ## [0.10.0] — 2026-11-24
 ### Added
 - **Monitoraggio CPU/RAM in tempo reale** accanto a ogni macchina nell'elenco (`CPU 34% · RAM 71% (2,8/4 GB)`, aggiornato ogni 2 s, verde / giallo / rosso in base al carico).

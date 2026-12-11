@@ -243,3 +243,17 @@ picker.all_files:
   uk: "Усі файли"
   es: "Todos los archivos"
   it: "Tutti i file"
+storage.pin_prompt:
+  en: "ssha PIN code"
+  fr: "Code PIN ssha"
+  ru: "PIN-код ssha"
+  uk: "PIN-код ssha"
+  es: "Código PIN de ssha"
+  it: "Codice PIN di ssha"
+storage.pin_wrong:
+  en: "Wrong PIN code (%{attempt}/3)."
+  fr: "Code PIN incorrect (%{attempt}/3)."
+  ru: "Неверный PIN-код (%{attempt}/3)."
+  uk: "Неправильний PIN-код (%{attempt}/3)."
+  es: "Código PIN incorrecto (%{attempt}/3)."
+  it: "Codice PIN errato (%{attempt}/3)."
