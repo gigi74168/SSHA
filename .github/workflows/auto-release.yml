@@ -1,0 +1,68 @@
+name: Auto release
+
+# Publishes a release when the version in Cargo.toml changes on main:
+# bump the version + CHANGELOG in a PR, merge it, and v<version> is tagged and released.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for a new version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: Compare Cargo.toml with existing tags
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ -z "$version" ]; then
+            echo "::error::No version found in Cargo.toml"
+            exit 1
+          fi
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # --exit-code: 0 = tag exists, 2 = no such tag, anything else = real error.
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null
+          code=$?
+          set -e
+          case "$code" in
+            0) echo "new=false" >> "$GITHUB_OUTPUT"; echo "$tag already exists, nothing to release." ;;
+            2) echo "new=true" >> "$GITHUB_OUTPUT"; echo "$tag does not exist yet, releasing it." ;;
+            *) echo "::error::git ls-remote failed ($code)"; exit "$code" ;;
+          esac
+
+  test:
+    name: Test before release
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked || cargo test
+
+  release:
+    name: Release
+    needs: [check, test]
+    if: needs.check.outputs.new == 'true'
+    # A tag pushed with GITHUB_TOKEN does not start other workflows,
+    # so the release workflow is called directly here.
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+    permissions:
+      contents: write
