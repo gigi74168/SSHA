@@ -5,9 +5,20 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+  # Called by auto-release.yml when the version in Cargo.toml changes on main.
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to create and publish (for example v0.11.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
+
+env:
+  # Tag being released: the pushed tag, or the one passed by auto-release.yml.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
@@ -57,13 +68,13 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     steps:
       - uses: actions/checkout@v4
       - name: Extract release notes from CHANGELOG.md
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           awk -v ver="$version" '
             $0 ~ "^## \\[" ver "\\]" { found = 1; next }
             found && /^## \[/ { exit }
@@ -75,7 +86,7 @@ jobs:
           {
             echo ""
             echo "---"
-            echo "🌐 Release notes in other languages: [Français](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.fr.md) · [Русский](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.ru.md) · [Українська](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.uk.md) · [Español](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.es.md) · [Italiano](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.it.md)"
+            echo "🌐 Release notes in other languages: [Français](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/CHANGELOG.fr.md) · [Русский](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/CHANGELOG.ru.md) · [Українська](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/CHANGELOG.uk.md) · [Español](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/CHANGELOG.es.md) · [Italiano](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/CHANGELOG.it.md)"
           } >> release_notes.md
           cat release_notes.md
       - uses: actions/download-artifact@v4
@@ -85,6 +96,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # Creates the tag on this commit when it does not exist yet (auto-release).
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           body_path: release_notes.md
           generate_release_notes: true
           files: artifacts/*
