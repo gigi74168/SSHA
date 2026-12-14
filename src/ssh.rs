@@ -7,8 +7,7 @@ use russh::client::{self, KeyboardInteractiveAuthResponse};
 use russh::keys::{
     decode_secret_key, load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
 };
-use russh::{ChannelMsg, Disconnect};
-use std::env;
+use russh::{ChannelMsg, Disconnect, Pty};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -476,13 +475,21 @@ pub async fn connect_interactive(host: &SshHost, storage: Arc<Storage>) -> Resul
         .context(t!("ssh.err.session").into_owned())?;
 
     let (cols, rows) = terminal::size().unwrap_or((80, 24));
-    let term = env::var("TERM")
-        .ok()
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| "xterm-256color".to_string());
+    // A TERM the server knows (xterm-ghostty, xterm-kitty, alacritty... often have no
+    // terminfo there, which breaks full-screen CLI tools); SSHA_TERM forces a value.
+    let term = crate::term::remote_term_from_env();
+
+    // Locale and colour hints, like OpenSSH's SendEnv. Servers ignore what their
+    // AcceptEnv does not allow, so no reply is awaited.
+    for (name, value) in crate::term::forwarded_env_from_process() {
+        let _ = channel.set_env(false, name, value).await;
+    }
+
+    // UTF-8 line editing and DEL as erase key, as every SSHA input path sends 0x7f.
+    let pty_modes = [(Pty::IUTF8, 1), (Pty::VERASE, 0x7f)];
 
     channel
-        .request_pty(true, &term, cols as u32, rows as u32, 0, 0, &[])
+        .request_pty(true, &term, cols as u32, rows as u32, 0, 0, &pty_modes)
         .await
         .context(t!("ssh.err.pty").into_owned())?;
 
@@ -648,16 +655,28 @@ impl KeySource<'_> {
 
 async fn run_interactive_loop(channel: &mut russh::Channel<client::Msg>) -> Result<u32> {
     let _raw_guard = RawModeGuard::enter()?;
+    #[cfg(windows)]
+    let console =
+        crate::term::win::ConsoleModeGuard::enter(std::env::var_os("SSHA_LEGACY_INPUT").is_none());
 
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, mut rx) = mpsc::channel::<TerminalInput>(128);
+    #[cfg(unix)]
     let reader_handle = spawn_input_reader(tx, Arc::clone(&stop));
+    #[cfg(windows)]
+    let reader_handle = if console.vt_input() {
+        spawn_vt_input_reader(tx, Arc::clone(&stop))
+    } else {
+        spawn_input_reader(tx, Arc::clone(&stop))
+    };
 
     #[cfg(unix)]
     let mut sigwinch =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).ok();
 
-    let mut stdout = io::stdout();
+    // Dropped when the session ends, even on error: switches off the terminal modes the
+    // remote program left on (mouse, paste, alternate screen, hidden cursor...).
+    let mut output = crate::term::TerminalOutput::new();
     let mut exit_code: u32 = 0;
     let mut stdin_closed = false;
 
@@ -692,12 +711,10 @@ async fn run_interactive_loop(channel: &mut russh::Channel<client::Msg>) -> Resu
                 msg = channel.wait() => {
                     match msg {
                         Some(ChannelMsg::Data { ref data }) => {
-                            stdout.write_all(data)?;
-                            stdout.flush()?;
+                            output.write(data)?;
                         }
                         Some(ChannelMsg::ExtendedData { ref data, .. }) => {
-                            stdout.write_all(data)?;
-                            stdout.flush()?;
+                            output.write(data)?;
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => {
                             exit_code = exit_status;
@@ -733,12 +750,10 @@ async fn run_interactive_loop(channel: &mut russh::Channel<client::Msg>) -> Resu
                 msg = channel.wait() => {
                     match msg {
                         Some(ChannelMsg::Data { ref data }) => {
-                            stdout.write_all(data)?;
-                            stdout.flush()?;
+                            output.write(data)?;
                         }
                         Some(ChannelMsg::ExtendedData { ref data, .. }) => {
-                            stdout.write_all(data)?;
-                            stdout.flush()?;
+                            output.write(data)?;
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => {
                             exit_code = exit_status;
@@ -755,6 +770,7 @@ async fn run_interactive_loop(channel: &mut russh::Channel<client::Msg>) -> Resu
 
     stop.store(true, Ordering::Relaxed);
     let _ = reader_handle.join();
+    drop(output);
     Ok(exit_code)
 }
 
@@ -807,6 +823,111 @@ fn spawn_input_reader(
                 }
             } else if (pfd.revents & (libc::POLLERR | libc::POLLNVAL)) != 0 {
                 break;
+            }
+        }
+    })
+}
+
+/// Reads the Windows console as a raw VT byte stream (ENABLE_VIRTUAL_TERMINAL_INPUT), like
+/// a Unix terminal: bracketed paste, mouse, Shift+Enter, focus events and the terminal's
+/// replies to queries reach the remote program untouched.
+#[cfg(windows)]
+fn spawn_vt_input_reader(
+    tx: mpsc::Sender<TerminalInput>,
+    stop: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<()> {
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Console::{
+        GetNumberOfConsoleInputEvents, GetStdHandle, ReadConsoleInputW, INPUT_RECORD,
+        LEFT_CTRL_PRESSED, RIGHT_CTRL_PRESSED, STD_INPUT_HANDLE,
+    };
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    const KEY_EVENT: u16 = 0x0001;
+    const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+    const VK_SPACE: u16 = 0x20;
+
+    std::thread::spawn(move || {
+        let mut records: [INPUT_RECORD; 128] = unsafe { std::mem::zeroed() };
+        let mut pending_high: Option<u16> = None;
+        let mut last_size = terminal::size().ok();
+
+        while !stop.load(Ordering::Relaxed) {
+            let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+            let wait = unsafe { WaitForSingleObject(handle, 40) };
+            if wait == WAIT_TIMEOUT {
+                continue;
+            }
+            if wait != WAIT_OBJECT_0 {
+                break;
+            }
+            let mut available: u32 = 0;
+            if unsafe { GetNumberOfConsoleInputEvents(handle, &mut available) } == 0 {
+                break;
+            }
+            if available == 0 {
+                continue;
+            }
+            let mut read: u32 = 0;
+            if unsafe {
+                ReadConsoleInputW(
+                    handle,
+                    records.as_mut_ptr(),
+                    records.len() as u32,
+                    &mut read,
+                )
+            } == 0
+            {
+                break;
+            }
+
+            let mut units: Vec<u16> = Vec::new();
+            let mut resized = false;
+            for record in &records[..read as usize] {
+                match record.EventType {
+                    KEY_EVENT => {
+                        let key = unsafe { record.Event.KeyEvent };
+                        if key.bKeyDown == 0 {
+                            continue;
+                        }
+                        let unit = unsafe { key.uChar.UnicodeChar };
+                        let ctrl = key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED);
+                        // A zero char means "no character" (Shift alone...), except Ctrl+Space
+                        // which really is NUL.
+                        if unit == 0 && !(key.wVirtualKeyCode == VK_SPACE && ctrl != 0) {
+                            continue;
+                        }
+                        for _ in 0..key.wRepeatCount.max(1) {
+                            units.push(unit);
+                        }
+                    }
+                    WINDOW_BUFFER_SIZE_EVENT => resized = true,
+                    _ => {}
+                }
+            }
+
+            if !units.is_empty() {
+                let text = crate::term::decode_utf16_stream(&mut pending_high, &units);
+                if !text.is_empty()
+                    && tx
+                        .blocking_send(TerminalInput::Data(text.into_bytes()))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+            if resized {
+                if let Ok(size) = terminal::size() {
+                    if last_size != Some(size) {
+                        last_size = Some(size);
+                        if tx
+                            .blocking_send(TerminalInput::Resize(size.0, size.1))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
             }
         }
     })

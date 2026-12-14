@@ -34,6 +34,7 @@ Add `SSHA_LANG=<code>` to try the interface in another language.
 | `src/monitor.rs` | Live CPU/RAM monitoring (background SSH sessions reading `/proc`) |
 | `src/files_tui.rs` | 100% CLI remote SFTP file explorer |
 | `src/ssh.rs` | Native SSH client (`russh`), ProxyJump, LocalForward, PTY, TOFU, quiet background connections |
+| `src/term.rs` | Terminal plumbing for SSH sessions: `TERM` sent to the server, forwarded locale, terminal modes reset at the end, Windows VT console |
 | `src/sftp.rs` | Native SFTP client (`russh-sftp`), recursive transfers, automatic SFTP installation |
 | `src/ssh_config.rs` | `~/.ssh/config` (OpenSSH) parser and importer |
 | `src/crypto.rs` | AES-256-GCM encryption (automatic DPAPI/`0600` key + optional Argon2id master password) |

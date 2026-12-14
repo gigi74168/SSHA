@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti di **`ssha`** sono documentate in questo file.
 
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/) e il [Versionamento Semantico](https://semver.org/lang/it/). I titoli delle sezioni restano in inglese (`Added`, `Fixed`, `Changed`) perché `ssha` li legge per mostrare le novità ✨ e le correzioni 🐛.
 
+## [0.11.1] — 2026-12-14
+### Fixed
+- **Le IA nel terminale (Claude Code, Gemini CLI, Codex...) e gli altri programmi a schermo intero ora si vedono correttamente sulle macchine remote.**
+  - `ssha` non invia più un `TERM` che il server non conosce (Ghostty, Kitty, Alacritty...): usa `xterm-256color` al suo posto. `SSHA_TERM` permette di forzare un valore.
+  - Lingua e impostazioni dei colori (`LANG`, `LC_*`, `COLORTERM`) vengono inviate al server come fa OpenSSH, quindi accenti, bordi ed emoji si vedono bene. In Windows Terminal vengono annunciati i colori a 24 bit.
+  - Windows: la console va a capo come un vero terminale (niente più righe doppie o sfalsate) e la tastiera viene trasmessa così com'è: incolla con a capo, mouse, Maiusc+Invio e le risposte al programma remoto arrivano intatti. `SSHA_LEGACY_INPUT=1` ripristina la vecchia lettura della tastiera.
+  - Windows: un carattere non UTF-8 inviato dal server (per esempio `cat` di un file binario) non chiude più la sessione.
+  - Se un programma va in crash o la connessione cade, il terminale non resta più bloccato con mouse, modalità incolla, cursore nascosto o schermo alternativo attivi.
+
 ## [0.11.0] — 2026-12-11
 ### Added
 - **`ssha key <nome>` e `/key`: passa una macchina dalla password a una chiave SSH con un solo comando.**
