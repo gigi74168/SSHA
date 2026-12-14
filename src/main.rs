@@ -17,6 +17,7 @@ mod sftp;
 mod ssh;
 mod ssh_config;
 mod storage;
+mod term;
 mod tui;
 mod updater;
 

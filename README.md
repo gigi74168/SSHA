@@ -201,6 +201,8 @@ The interface, the error messages, `ssha --help` and the release notes are avail
 | `SSHA_LANG` | Force the interface language (`en`, `fr`, `ru`, `uk`, `es`, `it`) |
 | `SSHA_NO_UPDATE_CHECK` | Disable the update check at startup |
 | `SSHA_NO_MONITOR` | Disable live CPU/RAM monitoring |
+| `SSHA_TERM` | `TERM` sent to the server. By default `ssha` keeps your `TERM` only if servers know it, otherwise sends `xterm-256color` (Ghostty, Kitty, Alacritty...). Set it, for example `SSHA_TERM=xterm-kitty`, if you installed your terminal's terminfo on the server |
+| `SSHA_LEGACY_INPUT` | Windows only: go back to the old keyboard reading during SSH sessions if the new one misbehaves |
 
 ---
 

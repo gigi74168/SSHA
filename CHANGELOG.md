@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Translations: [Français](CHANGELOG.fr.md) · [Русский](CHANGELOG.ru.md) · [Українська](CHANGELOG.uk.md) · [Español](CHANGELOG.es.md) · [Italiano](CHANGELOG.it.md)
 
+## [0.11.1] — 2026-12-14
+### Fixed
+- **AI tools in the terminal (Claude Code, Gemini CLI, Codex...) and other full-screen programs now display properly on remote machines.**
+  - `ssha` no longer sends a `TERM` that servers do not know (Ghostty, Kitty, Alacritty...): it falls back to `xterm-256color`. `SSHA_TERM` forces a value.
+  - Your language and colour settings (`LANG`, `LC_*`, `COLORTERM`) are sent to the server like OpenSSH does, so accents, borders and emojis show correctly. In Windows Terminal, 24-bit colours are announced.
+  - Windows: the console now wraps long lines like a real terminal (no more duplicated or shifted lines), and the keyboard is passed through as-is: paste with line breaks, mouse, Shift+Enter and replies to the remote program reach it untouched. `SSHA_LEGACY_INPUT=1` brings back the old keyboard reading.
+  - Windows: a non-UTF-8 character from the server (for example `cat` of a binary file) no longer ends the session.
+  - If a program crashes or the connection drops, your terminal no longer stays stuck with the mouse, paste mode, hidden cursor or alternate screen left on.
+
 ## [0.11.0] — 2026-12-11
 ### Added
 - **`ssha key <name>` and `/key`: switch a machine from password login to an SSH key in one command.**
